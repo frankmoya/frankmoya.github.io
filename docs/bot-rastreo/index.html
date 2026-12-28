@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Decisiones de rastreo · Franklin Moya Artavia</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3efe6;color:#17233b;font:17px/1.55 system-ui,sans-serif}
+main,nav{width:min(1080px,90%);margin:auto}nav,footer{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:22px 0;border-bottom:1px solid #bdb8ac}
+a{color:inherit;text-underline-offset:5px}a:hover{color:#846026}h1,h2,blockquote{font:normal clamp(35px,5vw,64px)/1.07 Georgia,serif;letter-spacing:-.035em;margin:16px 0}h1{max-width:820px}p{max-width:750px}header{padding:44px 0 20px}
+small,label,nav,footer{font:600 13px/1.5 system-ui;letter-spacing:.04em}small,label{display:block;text-transform:uppercase;letter-spacing:.11em;color:#79551e}
+section{display:grid;grid-template-columns:1fr 1fr;background:#fffcf6;border:1px solid #d9d3c7}
+article,aside{overflow-wrap:anywhere;padding:clamp(20px,3vw,40px);min-width:0}aside{background:#17233b;color:#fffcf6}aside small{color:#e2bf83}
+h2{font-size:36px}blockquote{font-size:26px;line-height:1.35;letter-spacing:-.01em;margin:24px 0}
+select{font:inherit;width:100%;color:inherit;background:transparent;border:1px solid #989589;padding:12px 8px;margin:12px 0 18px}
+dl{margin:0}dl div{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #ddd6c9}dd{margin:0;font-weight:600;text-align:right}
+#stats,footer{border-top:1px solid #bdb8ac;padding-top:18px;margin-top:24px}#stats{font-size:14px;color:#e2bf83}footer{margin-bottom:32px}summary{cursor:pointer;font-weight:600}details{margin:25px 0}svg{vertical-align:middle;margin-right:10px}
+@media(max-width:720px){section{grid-template-columns:1fr}header{padding-top:22px}nav{gap:6px}body{font-size:16px}select{font-size:16px}}
+</style></head><body>
+<nav><a href="../../">← Portafolio</a><span><svg width="28" height="28" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M16 1 1 26h30ZM16 1v30M7 16l9 10 9-10"/></svg>Franklin Moya Artavia</span></nav>
+<main>
+<header><small>Operaciones / Diseño de decisiones</small>
+<h1>¿Cuándo debe dejar de responder un bot de rastreo?</h1>
+<p>«Mi número de rastreo no aparece. ¿Perdieron mi paquete?» Sé que el sistema no encontró el código. ¿Qué puedo afirmar con esa evidencia?</p>
+<p>Elegí un escenario ficticio para ver qué información puede recibir el cliente y cuándo debe intervenir una persona.</p></header>
+<section id="demo" hidden style="display:none">
+<article><label for="scenario">Escenario de prueba</label><select id="scenario"></select><dl id="facts"></dl></article>
+<aside aria-live="polite"><small>Decisión esperada</small><h2 id="action"></h2><p id="why"></p><small>Respuesta al cliente</small><blockquote id="quote"></blockquote><div id="stats"></div></aside></section>
+<p id="notice" role="status">Para consultar los ejemplos sin JavaScript, abrí la documentación en GitHub.</p>
+<details><summary>Cómo se diseñó la regla y cómo probarla</summary><p>Definí seis controles en orden. El primero que falla determina el motivo de derivación. Un dato desconocido impide comunicar el estado. El sistema supone que ya se verificaron la identidad y el permiso de consulta.</p>
+<p>Esta página lee los escenarios y decisiones esperadas de <a href="./pruebas.sql">pruebas.sql</a>. La explicación reproduce la regla en el navegador. Para comprobar los resultados observados, ejecutá el archivo con SQLite en una base en memoria, siguiendo los pasos de la documentación.</p>
+<p>La simulación no consulta envíos reales ni abre casos. Para evaluar el impacto mediría estados incorrectos, tiempo hasta atención humana y consultas repetidas en 24 horas.</p></details>
+<footer><a href="https://github.com/frankmoya/frankmoya.github.io/tree/main/docs/bot-rastreo">Documentación y diagrama ↗</a><a href="https://github.com/frankmoya/frankmoya.github.io/blob/main/docs/bot-rastreo/pruebas.sql">Ver código SQL ↗</a></footer>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const select=el('scenario');
+const states=new Map(Object.entries({recibido:'recibido',en_transito:'en tránsito',en_reparto:'en reparto',entregado:'entregado',listo_retiro:'listo para retiro'}));
+function parseCases(sql){
+ const block=sql.match(/INSERT INTO casos VALUES\s*([\s\S]*?);/i);
+ if(!block)throw Error();
+ return block[1].trim().split(/\),\s*\(/).map(line=>{
+ const fields=line.replace(/^\(|\)$/g,'').split(/,(?=(?:[^']*'[^']*')*[^']*$)/).map(field=>field.trim().replace(/^'|'$/g,'').replace(/''/g,"'"));
+ const [id,title,code,source,count,current,conflict,state,expected]=fields;
+ if(fields.length!==9||!['RESPONDER','ESCALAR'].includes(expected))throw Error();
+ const checks=[code==='1',source==='1',count==='1',current==='1',conflict==='0',states.has(state)];
+ const fail=checks.indexOf(false);
+ if((fail===-1)!==(expected==='RESPONDER'))throw Error();
+ return {id,title,count,state,checks,fail,expected,values:[code,source,count,current,conflict,state]};
+ });
+}
+function render(row){
+ const {checks,fail,values,count,state}=row;
+ const names=['Código válido','Fuente disponible','Coincidencias','Registro vigente','Sin contradicciones','Estado comunicable'];
+ const reasons=['El código necesita validación.','La fuente no está disponible. Un dato guardado podría estar desactualizado.',count==='0'?'Sin coincidencias, el equipo debe comprobar la referencia antes de concluir qué pasó.':'Hace falta confirmar una única coincidencia.','Falta confirmar que el registro esté vigente.','Los eventos podrían contradecirse.','El estado falta o es de uso interno.'];
+ el('facts').replaceChildren(...names.map((name,i)=>{
+ const div=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');
+ dt.textContent=name;
+ dd.textContent=values[i]==='NULL'?'Sin dato':i===2?count:checks[i]?'Sí':'No';
+ div.append(dt,dd);return div;
+ }));
+ el('action').textContent=fail<0?'Informar el estado':'Derivar a una persona';
+ el('why').textContent=fail<0?'Hay un registro único, vigente y sin contradicciones. Solo se comunica el estado confirmado.':reasons[fail];
+ el('quote').textContent=fail<0?'«El último estado confirmado es '+states.get(state)+'».':'«Por ahora no puedo confirmar el estado con ese código. El equipo debe revisarlo».';
+}
+async function init(){
+ try{
+ const response=await fetch('./pruebas.sql',{cache:'no-cache'});
+ if(!response.ok)throw Error();
+ const rows=parseCases(await response.text());
+ const n=rows.filter(r=>r.expected==='RESPONDER').length;
+ rows.forEach((r,i)=>select.add(new Option(r.id+' · '+r.title,String(i))));
+ select.selectedIndex=Math.max(0,rows.findIndex(r=>r.id==='C1'));
+ select.onchange=()=>render(rows[select.selectedIndex]);select.onchange();
+ el('stats').textContent=rows.length+' casos ficticios · '+n+' respuestas · '+(rows.length-n)+' derivaciones previstas';
+ el('demo').hidden=false;el('demo').style.display='';el('notice').hidden=true;
+ }catch{el('notice').textContent='No se pudieron validar los escenarios. Consultá el archivo SQL y la documentación en GitHub.'}
+}
+init();
+</script></body></html>
